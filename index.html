@@ -181,6 +181,18 @@ body.touchmode #stambar{bottom:calc(4px + env(safe-area-inset-bottom));width:120
 
 /* ---------------- landscape / broadcast layout ---------------- */
 @media (orientation: landscape){
+  .screen{padding:calc(8px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom))}
+  h1{font-size:26px;margin:0;letter-spacing:.12em}
+  h2{font-size:12.5px;margin:10px 0 5px}
+  .sub{font-size:10px;margin:1px 0 9px;letter-spacing:.14em}
+  .btn{padding:9px 12px;font-size:13px;margin:5px 0;border-radius:11px}
+  .btn small{font-size:10px}
+  .card{padding:8px 10px;margin:6px 0}
+  .club{padding:7px;gap:7px}
+  .club .nm{font-size:11.5px}
+  .clubs{grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:6px}
+  .prow{padding:6px 9px;margin:4px 0;font-size:11.5px}
+  .foot{margin-top:8px;padding-top:8px;font-size:9.5px}
   #topbar{top:calc(2px + env(safe-area-inset-top))}
   #sb{padding:2px 9px;gap:6px;border-radius:9px}
   #score{font-size:15px}
