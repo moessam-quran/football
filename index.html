@@ -941,6 +941,9 @@ function mergeInput(){
   if(In.touchSprint) In.sprint = true;
 }
 
+const SKINS = ['#f2cba8','#e0b48c','#c98f63','#a9713f','#8a5a33','#6b4226'];
+const HAIRS = ['#1a1a1f','#241a12','#3d2a18','#5b3a1e','#8a6a3a','#c9a227','#2f2f36','#111111'];
+
 /* ------------------------------ MATCH ------------------------------ */
 function makePlayer(teamIdx, dir, slot, sp){
   return {
@@ -949,7 +952,8 @@ function makePlayer(teamIdx, dir, slot, sp){
     isGK: slot.r==='GK',
     x:0, y:0, vx:0, vy:0, face: dir>0?0:Math.PI,
     stamina: sp.fitnessStart !== undefined ? clamp(sp.fitnessStart,0.4,1) : 1, cd:0, tackleCd:0, skillCd:0, stun:0, lunge:0, dive:0,
-    anim:0, card:0, pressured:0, offPitch:false, homeX:0, homeY:0, runPhase:Math.random()*TAU
+    anim:0, card:0, pressured:0, offPitch:false, homeX:0, homeY:0, runPhase:Math.random()*TAU,
+    skin: SKINS[hashStr(sp.name)%SKINS.length], hair: HAIRS[(hashStr(sp.name)>>3)%HAIRS.length]
   };
 }
 
@@ -1947,7 +1951,7 @@ function updateCamera(dt){
   const cw = view.w, ch = view.h;
   const touchOn = document.body.classList.contains('touchmode');
   const gutter = touchOn ? Math.min(200, cw*0.145) : 0;   // side space kept free for the touch buttons
-  let base = Math.max((cw - 2*gutter)/(d.W + 2), ch/(d.H*0.86));
+  let base = Math.max((cw - 2*gutter)/(d.W + 2), ch/(d.H*0.72));
   base = Math.min(base, 30);
   let zoom = base;
   if(m.phase === 'goal') zoom = base*1.12;
@@ -2119,67 +2123,137 @@ function drawGoals(){
   });
 }
 
+function capsule(x1,y1,x2,y2,w,color){
+  ctx.strokeStyle = color;
+  ctx.lineWidth = w;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x1,y1);
+  ctx.lineTo(x2,y2);
+  ctx.stroke();
+}
+
+/* a top-down human: head with hair, shoulders, swinging arms and legs,
+   kit colour, number on the back, shadow under the feet */
 function drawPlayer(p){
   const m = G.match;
   const club = m.teams[p.team].club;
   const isActive = (p === m.active);
+  const speed = Math.hypot(p.vx, p.vy);
+  const run = clamp(speed/6.5, 0, 1);
+  const ph = p.runPhase;
+  const swing = Math.sin(ph) * 1.0 * run;
+  const idleBob = Math.sin(G.t*2.4 + p.num) * 0.02;
+  const skin = p.skin || '#e0b48c';
+  const hair = p.hair || '#241a12';
+  const shorts = club.c2;
+  const boots = '#141414';
+  const lying = p.lunge > 0;
+  const diving = p.dive > 0;
+  const shooting = p.anim > 0;
 
-  // shadow
-  ctx.fillStyle = 'rgba(0,0,0,0.32)';
+  // shadow under the feet
+  ctx.fillStyle = 'rgba(0,0,0,0.34)';
   ctx.beginPath();
-  ctx.ellipse(p.x+0.35, p.y+0.55, 1.25, 0.72, 0, 0, TAU);
+  ctx.ellipse(p.x + 0.28, p.y + 0.42, 1.15, 0.62, 0, 0, TAU);
   ctx.fill();
 
   if(isActive){
     ctx.strokeStyle = 'rgba(242,201,76,0.95)';
-    ctx.lineWidth = 0.26;
-    ctx.beginPath(); ctx.ellipse(p.x, p.y+0.15, 1.85, 1.35, 0, 0, TAU); ctx.stroke();
+    ctx.lineWidth = 0.24;
+    ctx.beginPath(); ctx.ellipse(p.x, p.y+0.12, 1.65, 1.2, 0, 0, TAU); ctx.stroke();
   }
 
-  // body
-  ctx.beginPath();
-  ctx.arc(p.x, p.y, 1.12, 0, TAU);
+  ctx.save();
+  ctx.translate(p.x, p.y + idleBob);
+  ctx.scale(1.2, 1.2);
+  let tilt = 0;
+  if(lying) tilt = 1.32;
+  else if(diving) tilt = 1.45;
+  ctx.rotate(p.face + Math.PI/2 + tilt);
+  // local space: -y is forward
+
+  const legLen = 0.92;
+  const armLen = 0.66;
+  const hipY = 0.44;
+
+  const drawLeg = (side, ang, isKick)=>{
+    const hx = side*0.27, hy = hipY;
+    const fx = hx + side*0.05;
+    const fy = hy - Math.cos(ang)*legLen;
+    capsule(hx, hy, fx, fy, 0.24, skin);
+    capsule(hx, hy, hx + (fx-hx)*0.45, hy + (fy-hy)*0.45, 0.29, shorts);
+    ctx.fillStyle = boots;
+    ctx.beginPath();
+    ctx.ellipse(fx, fy, 0.16, 0.2, 0, 0, TAU);
+    ctx.fill();
+    if(isKick){
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.beginPath(); ctx.ellipse(fx, fy-0.05, 0.2, 0.12, 0, 0, TAU); ctx.fill();
+    }
+  };
+  const drawArm = (side, ang)=>{
+    const sx = side*0.55, sy = -0.02;
+    const ex = sx + side*0.12;
+    const ey = sy - Math.cos(ang)*armLen;
+    capsule(sx, sy, ex, ey, 0.18, skin);
+    capsule(sx, sy, sx + (ex-sx)*0.4, sy + (ey-sy)*0.4, 0.23, club.c1);
+  };
+
+  let a1, a2;
+  if(lying){ a1 = 0.35; a2 = 0.1; }
+  else if(shooting){ a1 = 0.12; a2 = -0.85; }
+  else if(run > 0.05){ a1 = 0.55 + swing*0.85; a2 = 0.55 - swing*0.85; }
+  else { a1 = 0.16; a2 = 0.16; }
+
+  // arms swing opposite to the legs
+  const armSwing = lying ? 1.2 : (run > 0.05 ? swing*0.7 : 0);
+  drawArm(-1, 0.25 + armSwing);
+  drawArm(1, 0.25 - armSwing);
+
+  // legs
+  drawLeg(-1, a1, shooting);
+  drawLeg(1, a2, false);
+
+  // torso in the kit colour
   ctx.fillStyle = club.c1;
-  ctx.fill();
-  ctx.lineWidth = 0.18;
   ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-  ctx.stroke();
-
-  // shorts
+  ctx.lineWidth = 0.09;
   ctx.beginPath();
-  ctx.arc(p.x, p.y, 0.78, 0.15, Math.PI-0.15);
-  ctx.strokeStyle = club.c2;
-  ctx.lineWidth = 0.3;
-  ctx.stroke();
-
-  // facing arrow (small, so the kit colour still reads)
-  ctx.beginPath();
-  ctx.moveTo(p.x + Math.cos(p.face)*1.85, p.y + Math.sin(p.face)*1.85);
-  ctx.lineTo(p.x + Math.cos(p.face+0.34)*1.15, p.y + Math.sin(p.face+0.34)*1.15);
-  ctx.lineTo(p.x + Math.cos(p.face-0.34)*1.15, p.y + Math.sin(p.face-0.34)*1.15);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(255,255,255,0.85)';
-  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-  ctx.lineWidth = 0.07;
+  ctx.ellipse(0, 0.02, 0.52, 0.72, 0, 0, TAU);
   ctx.fill(); ctx.stroke();
+  // shoulder caps
+  ctx.fillStyle = club.c1;
+  ctx.beginPath(); ctx.ellipse(-0.52, -0.05, 0.2, 0.3, 0, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.ellipse( 0.52, -0.05, 0.2, 0.3, 0, 0, TAU); ctx.fill();
 
-  // number
-  ctx.font = '800 1.15px system-ui, sans-serif';
+  // head + hair
+  const hx0 = 0, hy0 = -0.62;
+  ctx.beginPath(); ctx.arc(hx0, hy0, 0.37, 0, TAU);
+  ctx.fillStyle = skin; ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 0.06; ctx.stroke();
+  ctx.beginPath(); ctx.arc(hx0, hy0, 0.37, 0.15, Math.PI-0.15);
+  ctx.fillStyle = hair; ctx.fill();
+
+  ctx.restore();
+
+  // shirt number (kept upright so it stays readable)
+  ctx.font = '800 0.9px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.lineWidth = 0.26;
-  ctx.strokeStyle = 'rgba(0,0,0,0.65)';
-  ctx.strokeText(String(p.num), p.x, p.y - 0.02);
+  ctx.lineWidth = 0.2;
+  ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+  ctx.strokeText(String(p.num), p.x, p.y + 0.06);
   ctx.fillStyle = '#ffffff';
-  ctx.fillText(String(p.num), p.x, p.y - 0.02);
+  ctx.fillText(String(p.num), p.x, p.y + 0.06);
 
-  // big chevron + name for the player you control
+  // the player you control: chevron + surname
   if(isActive){
     ctx.fillStyle = '#f2c94c';
     ctx.beginPath();
-    ctx.moveTo(p.x, p.y - 1.55);
-    ctx.lineTo(p.x - 0.55, p.y - 2.45);
-    ctx.lineTo(p.x + 0.55, p.y - 2.45);
+    ctx.moveTo(p.x, p.y - 1.65);
+    ctx.lineTo(p.x - 0.5, p.y - 2.45);
+    ctx.lineTo(p.x + 0.5, p.y - 2.45);
     ctx.closePath();
     ctx.fill();
     ctx.font = '800 0.95px system-ui, sans-serif';
@@ -2188,18 +2262,15 @@ function drawPlayer(p){
     ctx.lineWidth = 0.24;
     ctx.strokeStyle = 'rgba(0,0,0,0.72)';
     const label = p.name.split(' ').slice(-1)[0].toUpperCase();
-    ctx.strokeText(label, p.x, p.y - 3.1);
+    ctx.strokeText(label, p.x, p.y - 3.05);
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(label, p.x, p.y - 3.1);
-  }
-
-  // stamina pip for active player
-  if(isActive){
-    const w = 2.9, h = 0.32;
+    ctx.fillText(label, p.x, p.y - 3.05);
+    // stamina pip
+    const w = 2.6, h = 0.3;
     ctx.fillStyle = 'rgba(0,0,0,0.6)';
-    ctx.fillRect(p.x-w/2, p.y-2.35, w, h);
+    ctx.fillRect(p.x-w/2, p.y+1.35, w, h);
     ctx.fillStyle = p.stamina > 0.35 ? '#39d07a' : '#e05555';
-    ctx.fillRect(p.x-w/2, p.y-2.35, w*p.stamina, h);
+    ctx.fillRect(p.x-w/2, p.y+1.35, w*p.stamina, h);
   }
 }
 
